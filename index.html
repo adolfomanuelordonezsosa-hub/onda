@@ -436,7 +436,11 @@ details.yt-det summary::-webkit-details-marker{display:none}
 
 /* ====== Videos ====== */
 .vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px 14px}
-.vcard{text-align:left;cursor:pointer;border-radius:12px;transition:transform .2s}
+.vcard{text-align:left;cursor:pointer;border-radius:12px;transition:transform .2s;content-visibility:auto;contain-intrinsic-size:auto 250px}
+.vph{position:absolute;inset:0;background:linear-gradient(90deg,#ffffff08,#ffffff14,#ffffff08);background-size:200% 100%;animation:sk 1.2s linear infinite}
+.vin{animation:fadein .35s ease}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+.vmore{padding:30px 0 60px}
 .vcard:hover{transform:translateY(-3px)}
 .vthumb{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 30%,#111),#111);margin-bottom:8px;box-shadow:0 8px 22px #0006}
 .vthumb img,.vthumb video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
@@ -491,7 +495,8 @@ details.yt-det summary::-webkit-details-marker{display:none}
 .vp-rip.go{animation:rip .65s ease-out}
 @keyframes rip{0%{opacity:0;transform:translateY(-50%) scale(.6)}25%{opacity:1}100%{opacity:0;transform:translateY(-50%) scale(1.25)}}
 @media (max-width:760px){
-  .vgrid{grid-template-columns:1fr;gap:16px}
+  .vgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}
+  .vcard .t1{font-size:13px}.vcard .t2{font-size:11.5px}.vthumb{border-radius:10px;margin-bottom:6px}.vdur{font-size:11px;right:6px;bottom:6px}
   .vp-stage{padding:60px 0 130px}
   #vpV{border-radius:0}
   #vpVol,#vpMute{display:none}
@@ -759,6 +764,7 @@ const os=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
 const dbAll=s=>rq(os(s).getAll());
 const dbPut=(s,v)=>rq(os(s,'readwrite').put(v));
 const dbDel=(s,k)=>rq(os(s,'readwrite').delete(k));
+function dbBatch(st,puts=[],dels=[]){return new Promise((res,rej)=>{if(!puts.length&&!dels.length)return res();const tx=db.transaction(st,'readwrite');const o=tx.objectStore(st);puts.forEach(v=>o.put(v));dels.forEach(k=>o.delete(k));tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error)})}
 
 /* ================= Estado ================= */
 const S={tracks:new Map(),pls:new Map(),view:{type:'home'},hist:[],q:'',sort:store.get('sort','recent'),
@@ -939,7 +945,7 @@ async function runCoverQ(){
   while(coverQ.length){const t=S.tracks.get(coverQ.shift());if(t&&await ensureCover(t)==='err'){coverQ.length=0;break}await new Promise(r=>setTimeout(r,1100))}
   coverBusy=false;
 }
-let rT;function scheduleRender(){clearTimeout(rT);rT=setTimeout(()=>{if($('#menu').hidden&&$('#modal').hidden)render()},400)}
+let rT;function scheduleRender(){clearTimeout(rT);rT=setTimeout(()=>{if($('#menu').hidden&&$('#modal').hidden&&S.view.type!=='videos')render()},400)}
 
 /* ================= Importar música ================= */
 const AUDIO_EXT='mp3|mp2|mpga|m4a|m4b|mp4|aac|flac|wav|wave|ogg|oga|opus|webm|weba|wma|aif|aiff|aifc|caf|amr|3gp|3ga|mka|ape|wv|alac|dsf|dff|ac3|mid|midi';
@@ -1252,7 +1258,7 @@ function render(){
   }
   c.innerHTML=h;
   const ss=$('#sortSel');if(ss){ss.value=S.sort;ss.onchange=()=>{S.sort=ss.value;store.set('sort',S.sort);render()}}
-  const vs=$('#vSortSel');if(vs){vs.value=S.vSort;vs.onchange=()=>{S.vSort=vs.value;store.set('vSort',S.vSort);render()}}
+  const vs=$('#vSortSel');if(vs){vs.value=S.vSort;vs.onchange=()=>{S.vSort=vs.value;store.set('vSort',S.vSort);S.vShown=VPAGE;render()}}
   if(v.type==='videos')lazyVideos();
   markCurrent();
 }
@@ -1601,7 +1607,7 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]');if(!el)return;
   const a=el.dataset.act,d=el.dataset;
   switch(a){
-    case'nav':closeNP();$('#info').classList.remove('open');go(d.v==='playlist'?{type:'playlist',id:d.id}:{type:d.v});if(d.v==='search'&&innerWidth>760)setTimeout(()=>$('#q').focus(),50);break;
+    case'nav':if(d.v==='videos')S.vShown=VPAGE;closeNP();$('#info').classList.remove('open');go(d.v==='playlist'?{type:'playlist',id:d.id}:{type:d.v});if(d.v==='search'&&innerWidth>760)setTimeout(()=>$('#q').focus(),50);break;
     case'back':S.view=S.hist.pop()||{type:'home'};S.anim=true;render();break;
     case'create':openCreate(el);break;
     case'libtab':S.libTab=d.tab;store.set('libTab',d.tab);if(S.view.type!=='library')go({type:'library'});else{S.anim=true;render()}break;
@@ -1624,7 +1630,7 @@ document.addEventListener('click',e=>{
     case'forgetdev':{const peers=store.get('peers',[]).filter(p=>p.code!==d.code);store.set('peers',peers);const c=CONN.conns.get('onda-'+d.code);if(c)try{c.close()}catch{};CONN.conns.delete('onda-'+d.code);updateConnUI();el.closest('.dev').remove();break}
     case'addtopl':pickSongs(d.id);break;
     case'playvideo':{const list=(S.vList||[]).map(id=>S.videos.get(id)).filter(Boolean);vpOpen(list,+d.i);break}
-    case'vfolder':S.vFolder=d.f;S.anim=true;render();break;
+    case'vfolder':S.vFolder=d.f;S.vShown=VPAGE;S.anim=true;$('#main').scrollTop=0;render();break;
     case'rescan':syncState.last=0;if(store.get('mediaAccess','')==='yes')syncAll(false);else askMediaAccess(false);break;
     case'askaccess':askMediaAccess(false);break;
     case'addvideos':if(CAN_SCAN&&store.get('mediaAccess','')!=='yes')askMediaAccess(false);else if(ODESK)addScanFolder();else $('#fVideos').click();break;
@@ -2341,26 +2347,27 @@ async function syncVideos(silent){
     items=(r||[]).map(x=>({id:'pc:'+x.path.toLowerCase(),dev:'desktop',path:x.path,url:x.url,title:x.name.replace(/\.[^.]+$/,''),file:x.name,size:x.size,added:x.mtime,folder:x.dir||'Videos',duration:0}));
   }else return;
   const hidden=new Set(store.get('hiddenDev',[]));
-  const seen=new Set();let added=0,removed=0;
-  for(const it of items){if(hidden.has(it.id))continue;seen.add(it.id);if(!S.videos.has(it.id)){S.videos.set(it.id,it);try{await dbPut('videos',it)}catch{}added++}}
-  for(const v of [...S.videos.values()])if(v.dev&&!seen.has(v.id)){S.videos.delete(v.id);try{await dbDel('videos',v.id)}catch{}removed++}
-  if((added||removed)&&S.view.type==='videos')render();
-  fillVideoThumbs();
+  const seen=new Set(),puts=[],dels=[];
+  for(const it of items){if(hidden.has(it.id))continue;seen.add(it.id);if(!S.videos.has(it.id)){S.videos.set(it.id,it);puts.push(it)}}
+  for(const v of [...S.videos.values()])if(v.dev&&!seen.has(v.id)){S.videos.delete(v.id);dels.push(v.id)}
+  try{await dbBatch('videos',puts,dels)}catch{}
+  if((puts.length||dels.length)&&S.view.type==='videos'){S.vShown=VPAGE;render()}
 }
-let thumbBusy=false;
-async function fillVideoThumbs(){
-  if(!OM||thumbBusy)return;thumbBusy=true;
-  let n=0;
-  for(const v of sortVideos([...S.videos.values()])){
-    if(v.thumb||v.thumbChecked||!v.uri)continue;
-    try{const r=await OM.thumb({uri:v.uri,size:480,video:true});if(r&&r.data)v.thumb=await(await fetch(r.data)).blob();else v.thumbChecked=true}catch{v.thumbChecked=true}
-    try{await dbPut('videos',v)}catch{}
-    if(++n%9===0&&S.view.type==='videos')scheduleRender();
-  }
-  thumbBusy=false;if(n&&S.view.type==='videos')scheduleRender();
-}
-const vThumbs=new Map();
+/* Miniaturas: solo de los videos que están en pantalla, de 3 en 3 */
+const vThumbs=new Map();const thumbQ=[];let thumbRunning=0;
 function vThumbURL(v){if(!v.thumb)return null;let u=vThumbs.get(v.id);if(!u){u=URL.createObjectURL(v.thumb);vThumbs.set(v.id,u)}return u}
+function needThumb(id){if(!thumbQ.includes(id))thumbQ.unshift(id);pumpThumbs()}
+async function pumpThumbs(){
+  while(thumbRunning<3&&thumbQ.length){
+    const id=thumbQ.shift();const v=S.videos.get(id);if(!v||v.thumb||v.thumbChecked)continue;
+    thumbRunning++;
+    (async()=>{try{const r=await OM.thumb({uri:v.uri,size:320,video:true});if(r&&r.data)v.thumb=await(await fetch(r.data)).blob();else v.thumbChecked=true}catch{v.thumbChecked=true}
+      dbPut('videos',v).catch(()=>{});
+      const box=document.querySelector(`.vcard[data-id="${CSS.escape(id)}"] .vthumb`);
+      if(box&&v.thumb){const old=box.querySelector('img,video,.vph');const img=document.createElement('img');img.alt='';img.src=vThumbURL(v);img.className='vin';if(old)old.replaceWith(img);else box.prepend(img)}
+    })().finally(()=>{thumbRunning--;pumpThumbs()});
+  }
+}
 function vSrc(v){if(v.blob){if(!v._u)v._u=URL.createObjectURL(v.blob);return v._u}return mediaSrc(v)}
 function sortVideos(arr){const a=arr.slice();if(S.vSort==='title')a.sort((x,y)=>coll.compare(x.title,y.title));else if(S.vSort==='long')a.sort((x,y)=>(y.duration||0)-(x.duration||0));else a.sort((x,y)=>(y.added||0)-(x.added||0));return a}
 function videoListNow(){
@@ -2370,6 +2377,13 @@ function videoListNow(){
   return sortVideos(vs);
 }
 const fmtDate=t=>{if(!t)return'';const d=new Date(t);return d.toLocaleDateString('es-MX',{day:'numeric',month:'short',year:d.getFullYear()===new Date().getFullYear()?undefined:'numeric'})};
+const VPAGE=48;
+function vCardHTML(v,i,pos){
+  const th=vThumbURL(v);const p=pos[v.id]&&v.duration?Math.min(100,pos[v.id]/v.duration*100):0;
+  const inner=th?`<img class="vin" src="${th}" alt="" decoding="async">`:(OM&&v.uri&&!v.thumbChecked?'<i class="vph"></i>':`<video class="vin" muted playsinline preload="none" data-lazy="${esc(vSrc(v)||'')}"></video>`);
+  return`<button class="vcard" data-act="playvideo" data-i="${i}" data-id="${esc(v.id)}"><div class="vthumb">${inner}<span class="vdur">${v.duration?fmt(v.duration):''}</span>${p>2?`<i class="vprog" style="width:${p}%"></i>`:''}<span class="vplay">${ic('play')}</span></div>
+    <div class="t1">${esc(v.title)}</div><div class="t2">${esc(v.folder)}${v.added?' · '+fmtDate(v.added):''}</div></button>`;
+}
 function videosHTML(){
   const all=[...S.videos.values()];
   let h=`<div class="libbar"><h1>Videos</h1><div style="display:flex;gap:6px">${CAN_SCAN?`<button class="ib" data-act="rescan" title="Buscar de nuevo">${ic('refresh')}</button>`:''}<button class="ib" data-act="addvideos" title="Agregar videos">${ic('plus')}</button></div></div>`;
@@ -2379,21 +2393,30 @@ function videosHTML(){
       <p>${CAN_SCAN?(need?'Dale permiso a Onda y aparecerán solos todos los videos de tu '+(OM?'celular':'computadora')+'.':'No encontré videos todavía. Toca “Buscar de nuevo” o agrega una carpeta.'):'Elige videos de tu dispositivo para verlos con el reproductor de Onda.'}</p>
       <div class="actions">${need?`<button class="btn pri" data-act="askaccess">${ic('folder')}Permitir acceso</button>`:`<button class="btn pri" data-act="addvideos">${ic('plus')}Agregar videos</button>`}</div></div>`;
   }
-  const folders=[...all.reduce((m,v)=>m.set(v.folder,(m.get(v.folder)||0)+1),new Map()).entries()].sort((a,b)=>b[1]-a[1]).slice(0,12);
-  h+=`<div class="chips"><button class="chip${S.vFolder==='all'?' on':''}" data-act="vfolder" data-f="all">Todos · ${all.length}</button>${folders.map(([f,n])=>`<button class="chip${S.vFolder===f?' on':''}" data-act="vfolder" data-f="${esc(f)}">${esc(f)} · ${n}</button>`).join('')}</div>
-    <div class="libtools"><span>${all.length} video${all.length===1?'':'s'}${all.some(v=>v.duration)?' · '+totalDur(all):''}</span><select class="sort" id="vSortSel"><option value="recent">Más recientes</option><option value="title">Nombre</option><option value="long">Más largos</option></select></div>`;
-  const vs=videoListNow();S.vList=vs.map(v=>v.id);
+  if(!S.vFolders||S.vFoldersN!==all.length){S.vFolders=[...all.reduce((m,v)=>m.set(v.folder,(m.get(v.folder)||0)+1),new Map()).entries()].sort((a,b)=>b[1]-a[1]).slice(0,12);S.vFoldersN=all.length}
+  h+=`<div class="chips"><button class="chip${S.vFolder==='all'?' on':''}" data-act="vfolder" data-f="all">Todos · ${all.length}</button>${S.vFolders.map(([f,n])=>`<button class="chip${S.vFolder===f?' on':''}" data-act="vfolder" data-f="${esc(f)}">${esc(f)} · ${n}</button>`).join('')}</div>
+    <div class="libtools"><span>${all.length} video${all.length===1?'':'s'}</span><select class="sort" id="vSortSel"><option value="recent">Más recientes</option><option value="title">Nombre</option><option value="long">Más largos</option></select></div>`;
+  const vs=videoListNow();S.vList=vs.map(v=>v.id);S.vShown=Math.min(S.vShown||VPAGE,vs.length);
   const pos=store.get('vpos',{});
-  h+=`<div class="vgrid">${vs.map((v,i)=>{const th=vThumbURL(v);const p=pos[v.id]&&v.duration?Math.min(100,pos[v.id]/v.duration*100):0;
-    return`<button class="vcard" data-act="playvideo" data-i="${i}" data-id="${esc(v.id)}"><div class="vthumb">${th?`<img src="${th}" alt="" loading="lazy">`:`<video muted playsinline preload="none" data-lazy="${esc(vSrc(v)||'')}"></video>`}<span class="vdur">${v.duration?fmt(v.duration):''}</span>${p>2?`<i class="vprog" style="width:${p}%"></i>`:''}<span class="vplay">${ic('play')}</span></div>
-    <div class="t1">${esc(v.title)}</div><div class="t2">${esc(v.folder)}${v.added?' · '+fmtDate(v.added):''}</div></button>`}).join('')}</div>`;
+  h+=`<div class="vgrid" id="vgrid">${vs.slice(0,S.vShown).map((v,i)=>vCardHTML(v,i,pos)).join('')}</div>${S.vShown<vs.length?'<div id="vMore" class="vmore"><span class="skel" style="display:block;height:6px;width:120px;margin:0 auto"></span></div>':''}`;
   return h;
 }
-let lazyObs=null;
+function vMoreLoad(){
+  const g=$('#vgrid');if(!g)return;const from=S.vShown,to=Math.min(from+VPAGE,S.vList.length);if(from>=to)return;
+  const pos=store.get('vpos',{});
+  g.insertAdjacentHTML('beforeend',S.vList.slice(from,to).map((id,k)=>vCardHTML(S.videos.get(id),from+k,pos)).join(''));
+  S.vShown=to;if(to>=S.vList.length){const m=$('#vMore');if(m)m.remove()}
+  lazyVideos();
+}
+let lazyObs=null,moreObs=null;
 function lazyVideos(){
-  if(!lazyObs)lazyObs=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){const v=e.target;lazyObs.unobserve(v);const u=v.dataset.lazy;if(!u)return;v.preload='metadata';v.src=u+'#t=4';
-    v.addEventListener('loadedmetadata',()=>{const card=v.closest('.vcard');const vid=card&&S.videos.get(card.dataset.id);if(vid&&!vid.duration&&isFinite(v.duration)){vid.duration=v.duration;card.querySelector('.vdur').textContent=fmt(v.duration);dbPut('videos',vid).catch(()=>{})}},{once:true})}}),{rootMargin:'300px'});
-  $$('video[data-lazy]').forEach(v=>lazyObs.observe(v));
+  if(!lazyObs)lazyObs=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;const el=e.target;lazyObs.unobserve(el);
+    if(el.classList.contains('vph')){const card=el.closest('.vcard');if(card)needThumb(card.dataset.id);return}
+    const u=el.dataset.lazy;if(!u)return;el.preload='metadata';el.src=u+'#t=4';
+    el.addEventListener('loadedmetadata',()=>{const card=el.closest('.vcard');const vid=card&&S.videos.get(card.dataset.id);if(vid&&!vid.duration&&isFinite(el.duration)){vid.duration=el.duration;card.querySelector('.vdur').textContent=fmt(el.duration);dbPut('videos',vid).catch(()=>{})}},{once:true})}),{rootMargin:'400px'});
+  $$('#vgrid video[data-lazy]:not([data-obs]),#vgrid .vph:not([data-obs])').forEach(el=>{el.dataset.obs='1';lazyObs.observe(el)});
+  const m=$('#vMore');
+  if(m){if(!moreObs)moreObs=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))vMoreLoad()},{root:$('#main'),rootMargin:'900px'});moreObs.disconnect();moreObs.observe(m)}
 }
 async function addVideoFiles(files){
   const vs=[...files].filter(f=>(f.type||'').startsWith('video/')||/\.(mp4|m4v|mkv|webm|mov|3gp|ogv)$/i.test(f.name));
